@@ -37,8 +37,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android platform
-        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
       - name: Assemble UI-only sources
         run: |
           set -euo pipefail
