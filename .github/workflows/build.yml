@@ -32,6 +32,27 @@ jobs:
           ref: 451b877bd12afc0176d5977c5c128e6ccb7d9f73
           path: template
           persist-credentials: false
+      - name: Check out public Gradle plugin source
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/morphe-patches-gradle-plugin
+          ref: 855f27f0fbb21a448813efcd71bd347535cd638a
+          path: morphe-patches-gradle-plugin
+          persist-credentials: false
+      - name: Check out public patcher source
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/morphe-patcher
+          ref: 32ab999a753aff20b048b6eee4ef8712585c227c
+          path: morphe-patcher
+          persist-credentials: false
+      - name: Check out public resource library source
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/ARSCLib
+          ref: e016e76dcce891872da34a595b7ea27b524c1c91
+          path: ARSCLib
+          persist-credentials: false
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -72,6 +93,12 @@ jobs:
               assert old in text
               text = text.replace(old, new)
           gradle.write_text(text)
+          settings = root / "settings.gradle.kts"
+          text = settings.read_text()
+          assert "pluginManagement {" in text
+          text = text.replace("pluginManagement {", 'pluginManagement {\n    includeBuild("../morphe-patches-gradle-plugin")', 1)
+          text += '\nincludeBuild("../morphe-patcher") {\n    dependencySubstitution {\n        substitute(module("app.morphe:morphe-patcher")).using(project(":"))\n    }\n}\n'
+          settings.write_text(text)
           PY
           mkdir -p dist
           git -C template add -A
