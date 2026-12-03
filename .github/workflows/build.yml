@@ -93,6 +93,8 @@ jobs:
               assert old in text
               text = text.replace(old, new)
           gradle.write_text(text)
+          extension_gradle = root / "extensions/extension/build.gradle.kts"
+          extension_gradle.write_text(extension_gradle.read_text().replace('namespace = "app.template.extension"', 'namespace = "app.morphe.addon.lyrics"'))
           settings = root / "settings.gradle.kts"
           text = settings.read_text()
           assert "pluginManagement {" in text
@@ -132,6 +134,7 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           import hashlib
+          import struct
           import shutil
           import os
           version = os.environ["VERSION"]
@@ -145,8 +148,23 @@ jobs:
               assert len(extensions) == 1, extensions
               extension = archive.read(extensions[0])
               assert extension.startswith(b"dex\n"), "Missing extension DEX"
-              assert b"Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;" in extension
-              assert b"Lapp/template/extension/" not in extension
+              def u32(offset):
+                  return struct.unpack_from("<I", extension, offset)[0]
+              string_ids = u32(60)
+              type_ids = u32(68)
+              count, offset = u32(96), u32(100)
+              classes = []
+              for i in range(count):
+                  type_idx = u32(offset + i * 32)
+                  string_idx = u32(type_ids + type_idx * 4)
+                  p = u32(string_ids + string_idx * 4)
+                  while extension[p] & 0x80:
+                      p += 1
+                  p += 1
+                  classes.append(extension[p:extension.index(b"\x00", p)].decode("ascii"))
+              print("Extension classes:", classes)
+              assert "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;" in classes, classes
+              assert all(c == "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;" or c.startswith("Lapp/morphe/addon/lyrics/ResponsiveLyricsDock$") or c in {"Lapp/morphe/addon/lyrics/BuildConfig;", "Lapp/morphe/addon/lyrics/R;"} or c.startswith("Lapp/morphe/addon/lyrics/R$") for c in classes), classes
           out = Path("dist") / f"responsive-lyrics-{version}.mpp"
           shutil.copy2(source, out)
           shutil.copy2("template/patches-list.json", "dist/patches-list.json")
