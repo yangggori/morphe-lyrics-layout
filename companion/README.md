@@ -1,0 +1,7 @@
+# Lyrics Dock independent Android companion (preview)
+
+This is a separate app, not a patched YouTube or Morphe client. It does not change, install over, or access the internals of a media player. On a tablet use Android split screen with your player on the left and Lyrics Dock on the right; on a phone use the full-screen lyrics view. The header closes or reopens the lyrics; the current line highlights and follows playback, while manual scrolling temporarily pauses automatic scrolling.
+
+The optional Android notification-listener permission is only used to query active public media sessions. The service does not read notification contents. No player credentials, private configuration, or audio data are accessed. For LRCLIB lookups, the app sends the current title, artist, album and duration to LRCLIB only when the search button is pressed or the user explicitly enables automatic lookups. An LRC file can instead be opened from storage. Cache contents stay in memory. Music without an active media session or a corresponding lyrics entry may not synchronize. No translation is generated.
+
+This preview is compiled and checked in CI; it has not been verified on an actual Android device. The preview has its own package and is signed with a temporary build key; it is not signed by Google or Morphe. Install only if you choose to trust the source. Do not change the original music app to use this companion.
