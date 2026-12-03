@@ -1,0 +1,56 @@
+name: Build independent lyrics companion
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'companion/**'
+      - '.github/workflows/companion.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Compile and run timing tests
+        run: |
+          mkdir -p out/test out/classes out/dex dist
+          javac -d out/test companion/Lrc.java companion/LrcTest.java
+          java -cp out/test app.lyrics.layout.companion.LrcTest
+      - name: Compile independent Android app
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          android="$ANDROID_HOME/platforms/android-36/android.jar"
+          javac --release 8 -encoding UTF-8 -classpath "$android" -d out/classes companion/MainActivity.java companion/MediaAccessService.java companion/Lrc.java
+          jar cf out/classes.jar -C out/classes .
+          "$bt/d8" --lib "$android" --min-api 26 --output out/dex out/classes.jar
+          "$bt/aapt2" link -I "$android" --manifest companion/AndroidManifest.xml -o out/unsigned.apk
+          (cd out/dex && zip -q ../unsigned.apk classes.dex)
+          "$bt/zipalign" -p -f 4 out/unsigned.apk out/aligned.apk
+          keytool -genkeypair -keystore out/preview.jks -storepass preview-only -keypass preview-only -alias preview -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=Lyrics Dock Preview' -noprompt
+          "$bt/apksigner" sign --ks out/preview.jks --ks-pass pass:preview-only --key-pass pass:preview-only --out dist/lyrics-dock-preview.apk out/aligned.apk
+          "$bt/apksigner" verify --verbose dist/lyrics-dock-preview.apk
+          "$bt/aapt2" dump badging dist/lyrics-dock-preview.apk > out/badging.txt
+          grep -F "package: name='app.lyrics.layout.companion'" out/badging.txt
+          grep -F "launchable-activity: name='app.lyrics.layout.companion.MainActivity'" out/badging.txt
+          unzip -t dist/lyrics-dock-preview.apk
+          sha256sum dist/lyrics-dock-preview.apk > dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lyrics-dock-preview
+          path: dist/
+      - name: Publish standalone preview
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "dock-preview-${{ github.run_number }}" dist/lyrics-dock-preview.apk dist/SHA256SUMS.txt --prerelease --target "$GITHUB_SHA" --title 'Lyrics Dock independent preview' --notes 'Standalone Android companion; no modifications to existing media apps. Build verified, not yet tested on device. See companion/README.md.'
