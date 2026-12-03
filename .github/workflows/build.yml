@@ -94,7 +94,7 @@ jobs:
               text = text.replace(old, new)
           gradle.write_text(text)
           extension_gradle = root / "extensions/extension/build.gradle.kts"
-          extension_gradle.write_text(extension_gradle.read_text().replace('namespace = "app.template.extension"', 'namespace = "app.morphe.addon.lyrics"'))
+          extension_gradle.write_text(extension_gradle.read_text().replace('namespace = "app.template.extension"', 'namespace = "app.morphe.addon.lyrics"') + '\nconfigurations.configureEach { exclude(group = "org.jetbrains", module = "annotations") }\n')
           settings = root / "settings.gradle.kts"
           text = settings.read_text()
           assert "pluginManagement {" in text
