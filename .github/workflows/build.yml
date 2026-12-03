@@ -1,0 +1,159 @@
+name: Build responsive lyrics preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "addon/**"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: write
+  packages: read
+
+concurrency:
+  group: responsive-lyrics-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      VERSION: 1.0.0-preview.${{ github.run_number }}
+    steps:
+      - name: Check out add-on
+        uses: actions/checkout@v7
+      - name: Check out pinned Morphe template
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/morphe-patches-template
+          ref: 451b877bd12afc0176d5977c5c128e6ccb7d9f73
+          path: template
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android platform
+        run: sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Assemble UI-only sources
+        run: |
+          set -euo pipefail
+          rm -f template/patches/src/main/kotlin/app/template/patches/example/ExamplePatch.kt \
+                template/patches/src/main/kotlin/app/template/patches/example/Fingerprints.kt \
+                template/patches/src/main/kotlin/app/template/patches/example/InternalPatch.kt \
+                template/extensions/extension/src/main/java/app/template/extension/extension/ExamplePatch.java
+          mkdir -p template/patches/src/main/kotlin/app/morphe/addon/patches
+          mkdir -p template/extensions/extension/src/main/java/app/morphe/addon/lyrics
+          cp addon/ResponsiveLyricsPatch.kt template/patches/src/main/kotlin/app/morphe/addon/patches/
+          cp addon/ResponsiveLyricsDock.java template/extensions/extension/src/main/java/app/morphe/addon/lyrics/
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root = Path("template")
+          props = root / "gradle.properties"
+          text = props.read_text()
+          assert "version = 1.0.0" in text
+          props.write_text(text.replace("version = 1.0.0", "version = " + os.environ["VERSION"]))
+          gradle = root / "patches/build.gradle.kts"
+          text = gradle.read_text()
+          for old, new in [
+              ('group = "app.template"', 'group = "app.morphe.addon"'),
+              ('name = "UserXYZ Patches"', 'name = "Responsive lyrics layout"'),
+              ('description = "Patches for apps I like"', 'description = "Adaptive lyrics UI only"'),
+              ('source = "git@github.com:UserXYZ/morphe-patches.git"', 'source = "https://github.com/' + os.environ["GITHUB_REPOSITORY"] + '.git"'),
+              ('author = "Awesome dev"', 'author = "' + os.environ["GITHUB_REPOSITORY_OWNER"] + '"'),
+          ]:
+              assert old in text
+              text = text.replace(old, new)
+          gradle.write_text(text)
+          PY
+          mkdir -p dist
+          git -C template add -A
+          git -C template -c user.name='Build' -c user.email='build@example.invalid' commit -qm 'Apply UI-only lyrics add-on'
+          git -C template archive --format=zip --output="$GITHUB_WORKSPACE/dist/corresponding-source.zip" HEAD
+      - name: Generate and verify the patch list
+        working-directory: template
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:generatePatchesList --no-daemon
+      - name: Require exactly one lyrics-only patch
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          patches = json.loads(Path("template/patches-list.json").read_text())["patches"]
+          assert len(patches) == 1, patches
+          entry = patches[0]
+          assert entry["name"] == "Responsive lyrics (UI only)", entry
+          assert [app["packageName"] for app in entry["compatiblePackages"]] == ["app.morphe.android.apps.youtube.music"], entry
+          print("Verified one UI-only patch and its target package")
+          PY
+      - name: Build Android patch bundle
+        working-directory: template
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:buildAndroid --no-daemon
+      - name: Verify bundle
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import hashlib
+          import shutil
+          import os
+          version = os.environ["VERSION"]
+          candidates = sorted(Path("template/patches/build/libs").glob("*.mpp"))
+          assert len(candidates) == 1, candidates
+          source = candidates[0]
+          with ZipFile(source) as archive:
+              names = archive.namelist()
+              assert archive.testzip() is None
+              assert any(name.endswith(".dex") for name in names), names
+              assert any(name.endswith("extension.mpe") for name in names), names
+          out = Path("dist") / f"responsive-lyrics-{version}.mpp"
+          shutil.copy2(source, out)
+          shutil.copy2("template/patches-list.json", "dist/patches-list.json")
+          (Path("dist") / "SHA256SUMS.txt").write_text(
+              hashlib.sha256(out.read_bytes()).hexdigest() + "  " + out.name + "\n")
+          print(out.name, out.stat().st_size)
+          PY
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: responsive-lyrics-preview
+          path: dist/
+      - name: Publish experimental release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" \
+            "dist/responsive-lyrics-$VERSION.mpp" \
+            dist/corresponding-source.zip dist/patches-list.json dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Responsive lyrics $VERSION" --prerelease \
+            --notes "UI-only add-on for the matching 9.30.53 existing lyrics implementation. Build checked; Android device acceptance not yet verified."
+          python3 - <<'PY'
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import json
+          import os
+          version = os.environ["VERSION"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          Path("patches-bundle.json").write_text(json.dumps({
+              "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
+              "description": "Experimental responsive lyrics UI add-on; device testing pending.",
+              "download_url": f"https://github.com/{repo}/releases/download/v{version}/responsive-lyrics-{version}.mpp",
+              "signature_download_url": "",
+              "version": version
+          }, indent=2) + "\n")
+          PY
+          cp dist/patches-list.json patches-list.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add patches-bundle.json patches-list.json
+          git commit -m "Publish verified preview metadata $VERSION"
+          git push
