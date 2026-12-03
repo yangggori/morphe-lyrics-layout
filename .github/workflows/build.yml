@@ -120,8 +120,12 @@ jobs:
           assert len(patches) == 1, patches
           entry = patches[0]
           assert entry["name"] == "Responsive lyrics (UI only)", entry
-          assert [app["packageName"] for app in entry["compatiblePackages"]] == ["app.morphe.android.apps.youtube.music"], entry
-          print("Verified one UI-only patch and its target package")
+          targets = {app["packageName"]: app for app in entry["compatiblePackages"]}
+          assert set(targets) == {"com.google.android.apps.youtube.music", "app.morphe.android.apps.youtube.music"}, entry
+          assert all([t["version"] for t in app["targets"]] == ["9.30.53"] for app in targets.values())
+          stock = targets["com.google.android.apps.youtube.music"]
+          assert stock["apkFileType"] == "APK_REQUIRED" and len(stock["signatures"]) == 2
+          print("Verified one UI-only patch and both 9.30.53 package identities")
           PY
       - name: Build Android patch bundle
         working-directory: template
@@ -186,7 +190,7 @@ jobs:
             "dist/responsive-lyrics-$VERSION.mpp" \
             dist/corresponding-source.zip dist/patches-list.json dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Responsive lyrics $VERSION" --prerelease \
-            --notes "UI-only add-on for the matching 9.30.53 existing lyrics implementation. Build checked; Android device acceptance not yet verified."
+            --notes "For stock YouTube Music 9.30.53, select Third-party lyrics from your existing Music patch source and Responsive lyrics (UI only) together. Tablet landscape UI. Android device acceptance not yet verified."
           python3 - <<'PY'
           from datetime import datetime, timezone
           from pathlib import Path

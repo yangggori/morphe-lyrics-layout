@@ -41,10 +41,21 @@ private object LyricsVisibilityFingerprint : Fingerprint(
 @Suppress("unused")
 val responsiveLyricsPatch = patch(
     name = "Responsive lyrics (UI only)",
-    description = "Shows existing lyrics in the right-hand queue area on landscape tablets (600dp or wider).",
+    description = "Shows lyrics in the right-hand queue on landscape tablets. For the original app, also select Third-party lyrics from your existing Music patch source.",
     default = true
 ) {
     compatibleWith(
+        Compatibility(
+            name = "YouTube Music",
+            packageName = "com.google.android.apps.youtube.music",
+            apkFileType = ApkFileType.APK_REQUIRED,
+            appIconColor = 0xFF0000,
+            signatures = setOf(
+                "6a2f65ec694a6a632acdcb5080912a565f903d4b8d83f0eb8e44fbdf2660d8e1",
+                "a2a1ad7ba7f41dfca4514e2afeb90691719af6d0fdbed4b09bbf0ed897701ceb"
+            ),
+            targets = listOf(AppTarget(version = "9.30.53", minSdk = 26))
+        ),
         Compatibility(
             name = "Morphe Music (existing lyrics UI)",
             packageName = "app.morphe.android.apps.youtube.music",
@@ -55,10 +66,12 @@ val responsiveLyricsPatch = patch(
     )
     extendWith("extensions/extension.mpe")
 
-    execute {
-        // The registered extension methods and register count were checked on
-        // the matching APK. Fail closed if the UI implementation differs.
-        val visibility = LyricsVisibilityFingerprint.method
+    // The other selected source installs the lyrics renderer during execution.
+    // Resolve these methods after execution of every source, in either source order.
+    finalize {
+        val visibility = requireNotNull(LyricsVisibilityFingerprint.methodOrNull) {
+            "Select Third-party lyrics from the Music patch source for YouTube Music 9.30.53."
+        }
         check(visibility.implementation?.registerCount == 7) {
             "Unsupported lyrics view implementation"
         }

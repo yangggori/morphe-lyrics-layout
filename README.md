@@ -7,6 +7,12 @@ Experimental visual-layout add-on for the existing lyrics UI in Music 9.30.53.
 - The last display choice is stored locally.
 - The tablet header’s 차트·추천 menu opens the official Korean weekly Top 100 playlist or YouTube Music’s artist preferences inside the installed music app.
 
+## Morphe Manager on Android
+
+For the regular YouTube Music 9.30.53 APK (`com.google.android.apps.youtube.music`), import this source and use it **together with** the Music source you already use. Select its **Third-party lyrics** patch and this source's **Responsive lyrics (UI only)** in the same run. If your existing source is the WireGuard preview, retain your previous selection there. The preview already contains the base Music patches, so avoid selecting a second copy of those patches from the official bundle. The input selector must show the stock Google package. The older target for prebuilt Music remains available to patchers that accept it.
+
+Manager에서 `소스 → + → 패치 소스 파일 선택`으로 이 릴리스의 `.mpp`를 등록하거나 기존 GitHub 소스를 새로고침하세요. 앱에서 원본 YouTube Music 9.30.53을 선택해 기존 소스의 Third-party lyrics와 이 소스의 Responsive lyrics (UI only)를 함께 체크합니다.
+
 The bundle contains one UI patch targeting the matching existing lyrics classes. It consumes the app's existing rendered lyrics and track metadata. It does not contain a client APK, user data, account configuration, or network configuration.
 
 The build workflow validates the set of exposed patches and publishes a preview only after a successful build. Android-device acceptance and installation compatibility are unverified; preserve the working app while testing.
