@@ -41,7 +41,7 @@ private object LyricsVisibilityFingerprint : Fingerprint(
 @Suppress("unused")
 val responsiveLyricsPatch = patch(
     name = "Responsive lyrics (UI only)",
-    description = "Shows existing lyrics in a portrait panel or in the right-hand landscape queue area.",
+    description = "Shows existing lyrics in the right-hand queue area on landscape tablets (600dp or wider).",
     default = true
 ) {
     compatibleWith(

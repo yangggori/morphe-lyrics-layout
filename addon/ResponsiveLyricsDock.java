@@ -8,7 +8,6 @@ import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
@@ -18,7 +17,6 @@ import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -26,7 +24,7 @@ import android.util.Log;
 
 
 /**
- * A local, responsive lyrics presentation. It uses the existing lyric renderer and
+ * A tablet landscape lyrics panel. It uses the existing lyric renderer and
  * the visible player/queue bounds; the playback controls keep their native behavior.
  */
 public final class ResponsiveLyricsDock implements
@@ -41,14 +39,12 @@ public final class ResponsiveLyricsDock implements
     private LinearLayout surface;
     private Button toggle;
     private LinearLayout header;
-    private ImageView artwork;
     private TextView track;
     private FrameLayout body;
     private View lyricsView;
     private TextView emptyLyrics;
     private boolean expanded;
     private boolean updating;
-    private boolean wide;
     private float gestureX;
     private float gestureY;
 
@@ -139,7 +135,9 @@ public final class ResponsiveLyricsDock implements
     }
 
     private void updateLayout() {
-        if (!NativeLyrics.setting("LYRICS_ENABLED")
+        Configuration config = activity.getResources().getConfiguration();
+        if (config.smallestScreenWidthDp < 600 || config.orientation != Configuration.ORIENTATION_LANDSCAPE
+                || !NativeLyrics.setting("LYRICS_ENABLED")
                 || isVisible(find("watch_engagement_panel"))
                 || isVisible(find("app_engagement_panel"))) {
             removeSurface();
@@ -154,39 +152,17 @@ public final class ResponsiveLyricsDock implements
             return;
         }
         Rect queue = bounds(find("queue_list"));
-        boolean landscape = activity.getResources().getConfiguration().orientation
-                == Configuration.ORIENTATION_LANDSCAPE;
-        boolean sideBySide = landscape && queue != null
-                && queue.width() >= dp(240)
-                && queue.height() >= dp(240)
-                && queue.left >= player.right - dp(24)
-                && queue.centerX() > player.centerX();
-
-        Rect target;
-        if (sideBySide) {
-            target = new Rect(queue);
-        } else {
-            if (landscape || player.width() < screen.width() * 3 / 4) {
-                removeSurface();
-                return;
-            }
-            target = new Rect(player);
-            // Leave the native playback controls and seek bar accessible.
-            Rect controls = bounds(find("player_control_play_pause_replay_button"));
-            target.top += dp(48);
-            target.bottom = Math.min(target.bottom - dp(128),
-                    controls == null ? target.bottom - dp(128) : controls.top - dp(48));
+        if (queue == null || queue.width() < dp(240) || queue.height() < dp(240)
+                || queue.left < player.right - dp(24) || queue.centerX() <= player.centerX()) {
+            removeSurface();
+            return;
         }
-
+        Rect target = new Rect(queue);
         if (!target.intersect(screen) || target.height() < dp(180)) {
             removeSurface();
             return;
         }
-        if (surface == null || wide != sideBySide) {
-            removeSurface();
-            wide = sideBySide;
-            buildSurface();
-        }
+        if (surface == null) buildSurface();
         target.offset(-screen.left, -screen.top);
         if (!expanded) {
             target.left = Math.max(target.left, target.right - dp(92));
@@ -206,14 +182,10 @@ public final class ResponsiveLyricsDock implements
         header.setOrientation(LinearLayout.HORIZONTAL);
         surface.addView(header, new LinearLayout.LayoutParams(-1, dp(48)));
 
-        artwork = new ImageView(activity);
-        artwork.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        LinearLayout.LayoutParams artParams = new LinearLayout.LayoutParams(dp(42), dp(42));
-        artParams.setMargins(dp(8), 0, dp(8), 0);
-        header.addView(artwork, artParams);
         track = new TextView(activity);
         track.setTextColor(Color.WHITE);
         track.setTextSize(14);
+        track.setPadding(dp(12), 0, dp(8), 0);
         track.setMaxLines(2);
         header.addView(track, new LinearLayout.LayoutParams(0, -1, 1f));
         track.setGravity(Gravity.CENTER_VERTICAL);
@@ -238,9 +210,7 @@ public final class ResponsiveLyricsDock implements
         } else if (event.getActionMasked() == MotionEvent.ACTION_UP && expanded) {
             float dx = event.getRawX() - gestureX;
             float dy = event.getRawY() - gestureY;
-            boolean closeGesture = wide
-                    ? dx > dp(40) && Math.abs(dx) > Math.abs(dy)
-                    : dy > dp(40) && Math.abs(dy) > Math.abs(dx);
+            boolean closeGesture = dx > dp(40) && dx > Math.abs(dy);
             if (closeGesture) {
                 view.setPressed(false);
                 setExpanded(false);
@@ -265,7 +235,6 @@ public final class ResponsiveLyricsDock implements
     }
 
     private void renderExpanded() {
-        artwork.setVisibility(expanded && !wide ? View.VISIBLE : View.GONE);
         track.setVisibility(expanded ? View.VISIBLE : View.GONE);
         toggle.setText(expanded ? "닫기" : "가사");
         toggle.setContentDescription(expanded ? "가사 닫기" : "가사 보기");
@@ -297,10 +266,6 @@ public final class ResponsiveLyricsDock implements
         String text = (title == null ? "" : title)
                 + (artist == null || artist.isEmpty() ? "" : "\n" + artist);
         if (!text.contentEquals(track.getText())) track.setText(text);
-        if (!wide) {
-            Bitmap image = (Bitmap) NativeLyrics.call(manager, "getCurrentArtworkBitmap");
-            artwork.setImageBitmap(image);
-        }
     }
 
     private void applyBounds(Rect rect) {
@@ -320,7 +285,6 @@ public final class ResponsiveLyricsDock implements
         surface = null;
         header = null;
         toggle = null;
-        artwork = null;
         track = null;
         body = null;
         lyricsView = null;
