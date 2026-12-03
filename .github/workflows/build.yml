@@ -135,14 +135,18 @@ jobs:
           import shutil
           import os
           version = os.environ["VERSION"]
-          candidates = sorted(Path("template/patches/build/libs").glob("*.mpp"))
-          assert len(candidates) == 1, candidates
-          source = candidates[0]
+          source = Path("template/patches/build/libs") / f"patches-{version}.mpp"
+          assert source.is_file(), source
           with ZipFile(source) as archive:
               names = archive.namelist()
               assert archive.testzip() is None
               assert any(name.endswith(".dex") for name in names), names
-              assert any(name.endswith("extension.mpe") for name in names), names
+              extensions = [name for name in names if name.endswith("extension.mpe")]
+              assert len(extensions) == 1, extensions
+              extension = archive.read(extensions[0])
+              assert extension.startswith(b"dex\n"), "Missing extension DEX"
+              assert b"Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;" in extension
+              assert b"Lapp/template/extension/" not in extension
           out = Path("dist") / f"responsive-lyrics-{version}.mpp"
           shutil.copy2(source, out)
           shutil.copy2("template/patches-list.json", "dist/patches-list.json")
