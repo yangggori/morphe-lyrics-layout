@@ -5,6 +5,7 @@ Experimental visual-layout add-on for the existing lyrics UI in Music 9.30.53.
 - Tablet landscape player (smallest width of at least 600dp and a visible two-pane layout): lyrics in the right-hand queue area, with playback controls on the left.
 - Tap the lyrics button to show or hide the panel. Swipe the header to the right to close it.
 - The last display choice is stored locally.
+- The tablet header’s 차트·추천 menu opens the official Korean weekly Top 100 playlist or YouTube Music’s artist preferences inside the installed music app.
 
 The bundle contains one UI patch targeting the matching existing lyrics classes. It consumes the app's existing rendered lyrics and track metadata. It does not contain a client APK, user data, account configuration, or network configuration.
 

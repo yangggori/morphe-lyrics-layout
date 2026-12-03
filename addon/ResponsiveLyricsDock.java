@@ -6,6 +6,9 @@ package app.morphe.addon.lyrics;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -18,6 +21,8 @@ import android.view.ViewTreeObserver;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.Toast;
 import android.widget.TextView;
 
 import android.util.Log;
@@ -31,6 +36,10 @@ public final class ResponsiveLyricsDock implements
         Application.ActivityLifecycleCallbacks, ViewTreeObserver.OnGlobalLayoutListener {
     private static final String PREFS = "responsive_lyrics";
     private static final String EXPANDED = "expanded";
+    private static final int ACTION_WIDTH_DP = 92;
+    private static final String KOREAN_TOP_SONGS =
+            "https://music.youtube.com/playlist?list=PL4fGSI1pDJn6jXS_Tv_N9B8Z0HTRVJE0m";
+    private static final String ARTIST_PREFERENCES = "https://music.youtube.com/tasteprofile";
     private static final ResponsiveLyricsDock INSTANCE = new ResponsiveLyricsDock();
 
     private Application registeredApplication;
@@ -165,7 +174,7 @@ public final class ResponsiveLyricsDock implements
         if (surface == null) buildSurface();
         target.offset(-screen.left, -screen.top);
         if (!expanded) {
-            target.left = Math.max(target.left, target.right - dp(92));
+            target.left = Math.max(target.left, target.right - dp(2 * ACTION_WIDTH_DP));
             target.bottom = Math.min(target.bottom, target.top + dp(48));
         }
         applyBounds(target);
@@ -190,6 +199,14 @@ public final class ResponsiveLyricsDock implements
         header.addView(track, new LinearLayout.LayoutParams(0, -1, 1f));
         track.setGravity(Gravity.CENTER_VERTICAL);
 
+        Button musicChoices = new Button(activity);
+        musicChoices.setText("차트·추천");
+        musicChoices.setMinWidth(0);
+        musicChoices.setMinimumWidth(0);
+        musicChoices.setContentDescription("한국 차트 및 추천 아티스트 선택");
+        musicChoices.setOnClickListener(this::showMusicChoices);
+        header.addView(musicChoices, new LinearLayout.LayoutParams(dp(ACTION_WIDTH_DP), -1));
+
         toggle = new Button(activity);
         toggle.setAllCaps(false);
         toggle.setMinWidth(0);
@@ -198,9 +215,26 @@ public final class ResponsiveLyricsDock implements
         toggle.setOnTouchListener(this::handleHeaderGesture);
         header.setClickable(true);
         header.setOnTouchListener(this::handleHeaderGesture);
-        header.addView(toggle, new LinearLayout.LayoutParams(dp(92), -1));
-        root.addView(surface, new FrameLayout.LayoutParams(dp(92), dp(48)));
+        header.addView(toggle, new LinearLayout.LayoutParams(dp(ACTION_WIDTH_DP), -1));
+        root.addView(surface, new FrameLayout.LayoutParams(dp(2 * ACTION_WIDTH_DP), dp(48)));
         renderExpanded();
+    }
+
+    private void showMusicChoices(View anchor) {
+        PopupMenu menu = new PopupMenu(activity, anchor);
+        menu.getMenu().add("한국 인기곡 Top 100").setOnMenuItemClickListener(item -> openMusicLink(KOREAN_TOP_SONGS));
+        menu.getMenu().add("추천 아티스트 선택").setOnMenuItemClickListener(item -> openMusicLink(ARTIST_PREFERENCES));
+        menu.show();
+    }
+
+    private boolean openMusicLink(String url) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(activity.getPackageName());
+        try {
+            activity.startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(activity, "음악 앱에서 이 페이지를 열 수 없습니다.", Toast.LENGTH_SHORT).show();
+        }
+        return true;
     }
 
     private boolean handleHeaderGesture(View view, MotionEvent event) {
