@@ -38,32 +38,34 @@ private object LyricsVisibilityFingerprint : Fingerprint(
     parameters = emptyList()
 )
 
+internal val musicTargets = arrayOf(
+    Compatibility(
+        name = "YouTube Music",
+        packageName = "com.google.android.apps.youtube.music",
+        apkFileType = ApkFileType.APK_REQUIRED,
+        appIconColor = 0xFF0000,
+        signatures = setOf(
+            "6a2f65ec694a6a632acdcb5080912a565f903d4b8d83f0eb8e44fbdf2660d8e1",
+            "a2a1ad7ba7f41dfca4514e2afeb90691719af6d0fdbed4b09bbf0ed897701ceb"
+        ),
+        targets = listOf(AppTarget(version = "9.30.53", minSdk = 26))
+    ),
+    Compatibility(
+        name = "Morphe Music (existing lyrics UI)",
+        packageName = "app.morphe.android.apps.youtube.music",
+        apkFileType = ApkFileType.APK,
+        appIconColor = 0xFF0045,
+        targets = listOf(AppTarget(version = "9.30.53"))
+    )
+)
+
 @Suppress("unused")
 val responsiveLyricsPatch = patch(
     name = "Responsive lyrics (UI only)",
     description = "Shows lyrics in the right-hand queue on landscape tablets. For the original app, also select Third-party lyrics from your existing Music patch source.",
     default = true
 ) {
-    compatibleWith(
-        Compatibility(
-            name = "YouTube Music",
-            packageName = "com.google.android.apps.youtube.music",
-            apkFileType = ApkFileType.APK_REQUIRED,
-            appIconColor = 0xFF0000,
-            signatures = setOf(
-                "6a2f65ec694a6a632acdcb5080912a565f903d4b8d83f0eb8e44fbdf2660d8e1",
-                "a2a1ad7ba7f41dfca4514e2afeb90691719af6d0fdbed4b09bbf0ed897701ceb"
-            ),
-            targets = listOf(AppTarget(version = "9.30.53", minSdk = 26))
-        ),
-        Compatibility(
-            name = "Morphe Music (existing lyrics UI)",
-            packageName = "app.morphe.android.apps.youtube.music",
-            apkFileType = ApkFileType.APK,
-            appIconColor = 0xFF0045,
-            targets = listOf(AppTarget(version = "9.30.53"))
-        )
-    )
+    compatibleWith(*musicTargets)
     extendWith("extensions/extension.mpe")
 
     // The other selected source installs the lyrics renderer during execution.

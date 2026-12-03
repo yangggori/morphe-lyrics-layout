@@ -71,7 +71,7 @@ jobs:
                 template/extensions/extension/src/main/java/app/template/extension/extension/ExamplePatch.java
           mkdir -p template/patches/src/main/kotlin/app/morphe/addon/patches
           mkdir -p template/extensions/extension/src/main/java/app/morphe/addon/lyrics
-          cp addon/ResponsiveLyricsPatch.kt template/patches/src/main/kotlin/app/morphe/addon/patches/
+          cp addon/ResponsiveLyricsPatch.kt addon/KoreanChartsPatch.kt template/patches/src/main/kotlin/app/morphe/addon/patches/
           cp addon/ResponsiveLyricsDock.java template/extensions/extension/src/main/java/app/morphe/addon/lyrics/
           python3 - <<'PY'
           from pathlib import Path
@@ -86,7 +86,7 @@ jobs:
           for old, new in [
               ('group = "app.template"', 'group = "app.morphe.addon"'),
               ('name = "UserXYZ Patches"', 'name = "Responsive lyrics layout"'),
-              ('description = "Patches for apps I like"', 'description = "Adaptive lyrics UI only"'),
+              ('description = "Patches for apps I like"', 'description = "Adaptive lyrics and optional Korean charts"'),
               ('source = "git@github.com:UserXYZ/morphe-patches.git"', 'source = "https://github.com/' + os.environ["GITHUB_REPOSITORY"] + '.git"'),
               ('author = "Awesome dev"', 'author = "' + os.environ["GITHUB_REPOSITORY_OWNER"] + '"'),
           ]:
@@ -111,21 +111,23 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:generatePatchesList --no-daemon
-      - name: Require exactly one lyrics-only patch
+      - name: Verify the lyrics and chart-country selections
         run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
           patches = json.loads(Path("template/patches-list.json").read_text())["patches"]
-          assert len(patches) == 1, patches
-          entry = patches[0]
-          assert entry["name"] == "Responsive lyrics (UI only)", entry
+          by_name = {patch["name"]: patch for patch in patches}
+          assert len(patches) == 2 and set(by_name) == {"Responsive lyrics (UI only)", "Default charts country to Korea"}
+          entry = by_name["Responsive lyrics (UI only)"]
+          charts = by_name["Default charts country to Korea"]
+          assert charts["default"] is False and charts["compatiblePackages"] == entry["compatiblePackages"]
           targets = {app["packageName"]: app for app in entry["compatiblePackages"]}
           assert set(targets) == {"com.google.android.apps.youtube.music", "app.morphe.android.apps.youtube.music"}, entry
           assert all([t["version"] for t in app["targets"]] == ["9.30.53"] for app in targets.values())
           stock = targets["com.google.android.apps.youtube.music"]
           assert stock["apkFileType"] == "APK_REQUIRED" and len(stock["signatures"]) == 2
-          print("Verified one UI-only patch and both 9.30.53 package identities")
+          print("Verified lyrics, opt-in Korean charts and both 9.30.53 package identities")
           PY
       - name: Build Android patch bundle
         working-directory: template
@@ -190,7 +192,7 @@ jobs:
             "dist/responsive-lyrics-$VERSION.mpp" \
             dist/corresponding-source.zip dist/patches-list.json dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Responsive lyrics $VERSION" --prerelease \
-            --notes "For stock YouTube Music 9.30.53, select Third-party lyrics from your existing Music patch source and Responsive lyrics (UI only) together. Tablet landscape UI. Android device acceptance not yet verified."
+            --notes "For stock YouTube Music 9.30.53, select Third-party lyrics from your existing Music patch source and Responsive lyrics (UI only) together. For the native Charts page, enable the independent Default charts country to Korea patch. Device behavior has not been verified."
           python3 - <<'PY'
           from datetime import datetime, timezone
           from pathlib import Path
@@ -200,7 +202,7 @@ jobs:
           repo = os.environ["GITHUB_REPOSITORY"]
           Path("patches-bundle.json").write_text(json.dumps({
               "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"),
-              "description": "Experimental responsive lyrics UI add-on; device testing pending.",
+              "description": "Tablet lyrics and optional native Korean charts.",
               "download_url": f"https://github.com/{repo}/releases/download/v{version}/responsive-lyrics-{version}.mpp",
               "signature_download_url": "",
               "version": version
