@@ -5,6 +5,7 @@ package app.morphe.addon.patches
 
 import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.ApkFileType
 import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
@@ -12,6 +13,19 @@ import app.morphe.patcher.patch.patch
 import com.android.tools.smali.dexlib2.Opcode
 
 private const val DOCK = "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;"
+
+private const val MANAGER = "Lapp/morphe/extension/music/patches/lyrics/LyricsManager;"
+private const val VIDEO = "Lapp/morphe/extension/music/shared/VideoInformation;"
+
+private object LyricsLoad : Fingerprint(
+    definingClass = MANAGER, name = "load", returnType = "V",
+    parameters = listOf("Lapp/morphe/extension/music/patches/lyrics/model/TrackInfo;", "Z")
+)
+
+private object LyricsRebind : Fingerprint(
+    definingClass = MANAGER, name = "deferTrackRebinding", returnType = "V",
+    parameters = listOf("Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/String;", "Landroid/net/Uri;")
+)
 
 private object PlayerResumeFingerprint : Fingerprint(
     definingClass = "Lcom/google/android/apps/youtube/music/activities/MusicActivity;",
@@ -60,5 +74,30 @@ val responsiveLyricsPatch = patch(
             resume.addInstruction(index, "invoke-static/range { p0 .. p0 }, ${DOCK}->onPlayerResumed(Landroid/app/Activity;)V")
         }
 
+        // Morphe 2.2.0 normally retains the previous result while resolving a
+        // delayed metadata event. A different playback ID invalidates that result.
+        // Stock-only installs have neither extension method.
+        LyricsRebind.methodOrNull?.apply {
+            check(implementation!!.registerCount in 6..16)
+            addInstructions(0, """
+                iget-object v0, p0, ${MANAGER}->loadedForVideoId:Ljava/lang/String;
+                invoke-virtual {p1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+                move-result v0
+                if-nez v0, :same_request
+                invoke-direct {p0}, ${MANAGER}->dropStaleLyrics()V
+                :same_request
+                nop
+            """.trimIndent())
+        }
+        LyricsLoad.methodOrNull?.apply {
+            check(implementation!!.registerCount in 5..16)
+            addInstructions(0, """
+                iget-object v0, p0, ${MANAGER}->lyricsVideoId:Ljava/lang/String;
+                invoke-static {}, ${VIDEO}->getVideoId()Ljava/lang/String;
+                move-result-object v1
+                invoke-static {p2, v0, v1}, ${DOCK}->keepLyrics(ZLjava/lang/String;Ljava/lang/String;)Z
+                move-result p2
+            """.trimIndent())
+        }
     }
 }

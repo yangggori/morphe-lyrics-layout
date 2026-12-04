@@ -3,11 +3,17 @@ package app.morphe.addon.lyrics;
 
 import android.app.Activity;
 import android.content.res.Configuration;
+import android.graphics.LinearGradient;
 import android.graphics.Rect;
+import android.graphics.Shader;
+import android.net.Uri;
+import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.TextView;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 
 /** Resize the Music activity's own lyrics sheet, including its header and scrim. */
@@ -21,6 +27,12 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
     private final Rect queue = new Rect();
     private final int[] origin = new int[2];
     private int watchHost, appHost, modernTitle, legacyTitle, header, content, queueList, lyricsTitle;
+    private int currentSong, artistId, actionBar, closeButton, headerBorder;
+    private final TrackBinding binding = new TrackBinding();
+
+    public static boolean keepLyrics(boolean requested, String lyricsId, String playingId) {
+        return requested && (playingId == null || playingId.isEmpty() || playingId.equals(lyricsId));
+    }
 
     public static void onPlayerResumed(Activity activity) {
         INSTANCE.observe(activity);
@@ -32,9 +44,15 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         if (root != null) {
             if (root.getViewTreeObserver().isAlive()) root.getViewTreeObserver().removeOnGlobalLayoutListener(this);
             restore();
+            binding.cancelReopen();
         }
         root = next;
         if (root == null) return;
+        currentSong = id("current_song_view");
+        artistId = id("artist");
+        actionBar = id("video_action_bar");
+        closeButton = id("close_button");
+        headerBorder = id("panel_header_bottom_border");
         watchHost = id("watch_engagement_panel_wrapper");
         appHost = id("app_engagement_panel_wrapper");
         modernTitle = id("modern_title");
@@ -51,6 +69,7 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
                 if (v != root) return;
                 if (v.getViewTreeObserver().isAlive()) v.getViewTreeObserver().removeOnGlobalLayoutListener(INSTANCE);
                 restore();
+                binding.cancelReopen();
                 root = null;
             }
         });
@@ -64,11 +83,16 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
 
     private int id(String name) { return resource(name, "id"); }
 
-    private boolean matches(View view) {
-        if (!(view instanceof TextView) || !view.isShown()) return false;
-        String title = ((TextView) view).getText().toString().trim();
+    private boolean lyricsLabel(CharSequence value) {
+        if (value == null) return false;
+        String title = value.toString().trim();
         return "가사".equals(title) || "Lyrics".equalsIgnoreCase(title)
                 || (lyricsTitle != 0 && root.getResources().getString(lyricsTitle).equalsIgnoreCase(title));
+    }
+
+    private boolean matches(View view) {
+        if (!(view instanceof TextView) || !view.isShown()) return false;
+        return lyricsLabel(((TextView) view).getText());
     }
 
     private View lyricsHeader(View wrapper) {
@@ -124,6 +148,9 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         root.getLocationOnScreen(rootOrigin);
         fitNativeSheet(wrapper, heading);
         finishBottomEdge(wrapper.findViewById(content));
+        suppressBorder(wrapper.findViewById(headerBorder));
+        bindTextPaint(wrapper.findViewById(content));
+        binding.observe(wrapper, heading);
         hideQueueBehindSheet(list);
         int delta = rootOrigin[0] + left - window.left - origin[0];
         if (delta != 0) host.setTranslationX(host.getTranslationX() + delta);
@@ -134,7 +161,9 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
     private int originalHeight;
     private int viewportHeight;
     private View fadedScroll;
-    private int originalFadeLength;
+    private View border;
+    private int originalBorderVisibility;
+    private boolean originalScrollBar;
     private boolean originalFadeEnabled;
     private int originalBottomPadding;
     private View hiddenQueue;
@@ -174,6 +203,214 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         sheet.setLayoutParams(lp);
     }
 
+    // Music 9.30.53 binds the full player's title and artist under current_song_view.
+    // Unlike the mini-player these labels are never replaced by a synchronized lyric.
+    private static String textOf(View parent, int id) {
+        if (parent == null || !(parent.findViewById(id) instanceof TextView text)) return "";
+        return text.getText().toString().trim();
+    }
+
+    private View lyricsAction(View view, View bar) {
+        if (view == null || !view.isShown()) return null;
+        if (lyricsLabel(view.getContentDescription()) || matches(view)) {
+            for (View v = view; v != bar; ) {
+                if (!v.isEnabled()) return null;
+                if (v.hasOnClickListeners() && v.isClickable()) return v;
+                if (!(v.getParent() instanceof View parent)) break;
+                v = parent;
+            }
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View action = lyricsAction(group.getChildAt(i), bar);
+                if (action != null) return action;
+            }
+        }
+        return null;
+    }
+
+    private View playerLyricsAction() {
+        View bar = root.findViewById(actionBar);
+        return lyricsAction(bar, bar);
+    }
+
+    // The optional base extension may load in the same patching run or already be
+    // installed. Its public display hook feeds its existing request/cancellation logic.
+    private static final class BaseLyrics {
+        static final Method videoId = method("app.morphe.extension.music.shared.VideoInformation", "getVideoId");
+        static final String MANAGER = "app.morphe.extension.music.patches.lyrics.LyricsManager";
+        static final Method manager = method(MANAGER, "getInstance");
+        static final Method display = method(MANAGER, "onDisplayedTrackChanged", String.class, String.class, Uri.class);
+
+        static Method method(String type, String name, Class<?>... args) {
+            try { return Class.forName(type, false, ResponsiveLyricsDock.class.getClassLoader()).getMethod(name, args); }
+            catch (ReflectiveOperationException | LinkageError ignored) { return null; }
+        }
+        static String currentId() {
+            if (videoId != null) try {
+                Object value = videoId.invoke(null);
+                if (value instanceof String) return (String)value;
+            } catch (ReflectiveOperationException | LinkageError ignored) {}
+            return "";
+        }
+        static void displayed(String title, String artist) {
+            if (manager == null || display == null) return;
+            try { display.invoke(manager.invoke(null), title, artist, null); }
+            catch (ReflectiveOperationException | LinkageError ignored) {}
+        }
+    }
+
+    // Monitor only an open tablet sheet. A text pair or playback ID can arrive
+    // first. Wait for a stable pair before invoking the newly bound player chip.
+    private final class TrackBinding implements Runnable {
+        private static final long INTERVAL = 160, SETTLE = 320, REOPEN_LIMIT = 2200;
+        private View wrapper, heading, song;
+        private String title = "", artist = "", video = "";
+        private long changedAt;
+        private boolean pending;
+        private TextView unavailable;
+        private View closingRoot, closingHeader;
+        private long reopenUntil;
+        private final Runnable reopenCheck = this::reopen;
+
+        void observe(View sheet, View headerView) {
+            if (wrapper == sheet && heading == headerView) return;
+            detach();
+            wrapper = sheet;
+            heading = headerView;
+            run();
+        }
+
+        void detach() {
+            clearUnavailable();
+            if (root != null) root.removeCallbacks(this);
+            wrapper = heading = song = null;
+            title = artist = video = "";
+            pending = false;
+        }
+
+        @Override public void run() {
+            if (root == null || wrapper == null || !heading.isShown()) return;
+            if (closingRoot != null) return;
+            if (song == null || !song.isAttachedToWindow()) song = root.findViewById(currentSong);
+            String t = textOf(song, legacyTitle), a = textOf(song, artistId);
+            if (!t.isEmpty() && !a.isEmpty()) {
+                String v = BaseLyrics.currentId();
+                boolean initial = title.isEmpty();
+                boolean changed = !TextUtils.equals(title, t) || !TextUtils.equals(artist, a)
+                        || (!v.isEmpty() && !video.isEmpty() && !video.equals(v));
+                if (!v.isEmpty()) video = v;
+                if (changed) {
+                    title = t;
+                    artist = a;
+                    changedAt = SystemClock.uptimeMillis();
+                    pending = true;
+                    if (initial) {
+                        BaseLyrics.displayed(t, a);
+                        pending = false;
+                    }
+                } else if (pending && SystemClock.uptimeMillis() - changedAt >= SETTLE) {
+                    pending = false;
+                    BaseLyrics.displayed(t, a);
+                    if (closeForNewTrack()) return;
+                }
+            }
+            root.postDelayed(this, INTERVAL);
+        }
+
+        private boolean closeForNewTrack() {
+            if (lyricsHeader(wrapper) != heading || !root.hasWindowFocus()) return false;
+            // The extension renderer already listens to the display hook. Only a
+            // native panel needs its track-specific endpoint to be opened again.
+            if (containsActiveLyrics(wrapper.findViewById(content))) {
+                clearUnavailable();
+                return false;
+            }
+            // A transiently unbound chip (or a track without lyrics) must not
+            // dismiss the user's open panel just because no action can reopen it.
+            View action = playerLyricsAction();
+            if (action == null) {
+                showUnavailable();
+                pending = true;
+                changedAt = SystemClock.uptimeMillis();
+                return false;
+            }
+            clearUnavailable();
+            View close = heading.findViewById(closeButton);
+            if (close == null || !close.isShown() || !close.isEnabled() || !close.hasOnClickListeners()) {
+                // Some native header variants have no close action. Dispatch the updated chip directly.
+                action.performClick();
+                return false;
+            }
+            closingRoot = root;
+            closingHeader = heading;
+            reopenUntil = SystemClock.uptimeMillis() + REOPEN_LIMIT;
+            if (!close.performClick()) { cancelReopen(); return false; }
+            root.postDelayed(reopenCheck, INTERVAL);
+            return true;
+        }
+
+        private void showUnavailable() {
+            if (!(wrapper.findViewById(content) instanceof android.widget.FrameLayout body)) return;
+            if (unavailable != null && unavailable.getParent() == body) {
+                unavailable.bringToFront();
+                return;
+            }
+            clearUnavailable();
+            unavailable = new TextView(body.getContext());
+            int message = resource("lyrics_not_available_at_this_time", "string");
+            if (message != 0) unavailable.setText(message);
+            else unavailable.setText(root.getResources().getConfiguration()
+                    .getLocales().get(0).getLanguage().equals("ko") ? "가사를 불러올 수 없어요" : "Lyrics unavailable");
+            unavailable.setGravity(android.view.Gravity.CENTER);
+            unavailable.setBackgroundColor(0xff1b1e29);
+            unavailable.setTextColor(0xffeeeeee);
+            unavailable.setClickable(true);
+            body.addView(unavailable, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        }
+
+        private void clearUnavailable() {
+            if (unavailable != null && unavailable.getParent() instanceof ViewGroup parent) parent.removeView(unavailable);
+            unavailable = null;
+        }
+
+        private void reopen() {
+            if (closingRoot == null || closingRoot != root) return;
+            Configuration cfg = root.getResources().getConfiguration();
+            if (!root.isShown() || !root.hasWindowFocus() || cfg.smallestScreenWidthDp < 600
+                    || cfg.orientation != Configuration.ORIENTATION_LANDSCAPE
+                    || SystemClock.uptimeMillis() >= reopenUntil) { cancelReopen(); return; }
+            for (int wrapperId : new int[]{watchHost, appHost}) {
+                View panel = root.findViewById(wrapperId);
+                View h = panel == null ? null : panel.findViewById(header);
+                if (h == null || !h.isShown() || !h.getGlobalVisibleRect(new Rect())) continue;
+                if (h != closingHeader) { cancelReopen(); return; }
+                // Closing can empty the title before the header disappears.
+                if (lyricsHeader(panel) == null) {
+                    View label = h.findViewById(modernTitle);
+                    if (label instanceof TextView t && t.isShown() && t.length() > 0) { cancelReopen(); return; }
+                }
+                root.postDelayed(reopenCheck, INTERVAL);
+                return;
+            }
+            // Resolve the action again after dismissal, so quick skips never replay
+            // the previous song's click listener.
+            View action = playerLyricsAction();
+            if (action == null) { root.postDelayed(reopenCheck, INTERVAL); return; }
+            cancelReopen();
+            action.performClick();
+        }
+
+        void cancelReopen() {
+            if (closingRoot != null) closingRoot.removeCallbacks(reopenCheck);
+            closingRoot = closingHeader = null;
+            if (root != null && wrapper != null && heading.isShown()) {
+                root.removeCallbacks(this);
+                root.postDelayed(this, INTERVAL);
+            }
+        }
+    }
+
     private final int[] originY = new int[2];
 
     private void restoreHeight() {
@@ -206,10 +443,10 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         if (scroll == null) return;
         fadedScroll = scroll;
         originalFadeEnabled = scroll.isVerticalFadingEdgeEnabled();
-        originalFadeLength = scroll.getVerticalFadingEdgeLength();
+        originalScrollBar = scroll.isVerticalScrollBarEnabled();
         originalBottomPadding = scroll.getPaddingBottom();
-        scroll.setVerticalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(dp(12));
+        scroll.setVerticalFadingEdgeEnabled(false);
+        scroll.setVerticalScrollBarEnabled(false);
         setBottomPadding(scroll, Math.max(dp(12), originalBottomPadding));
     }
 
@@ -219,10 +456,56 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
 
     private void restoreScroll() {
         if (fadedScroll == null) return;
-        fadedScroll.setFadingEdgeLength(originalFadeLength);
+        fadedScroll.setVerticalScrollBarEnabled(originalScrollBar);
         fadedScroll.setVerticalFadingEdgeEnabled(originalFadeEnabled);
         setBottomPadding(fadedScroll, originalBottomPadding);
         fadedScroll = null;
+    }
+
+    // Some native rows animate their TextPaint with a linear mask. Use the row's
+    // existing text colour and alpha, leaving its layout, size and timing intact.
+    private View paintBody;
+    private final ArrayList<TextView> lyricLabels = new ArrayList<>();
+    private final Rect labelBounds = new Rect();
+    private final ViewTreeObserver.OnPreDrawListener cleanTextPaint = () -> {
+        for (TextView label : lyricLabels) {
+            Shader shader = label.getPaint().getShader();
+            if (shader instanceof LinearGradient && label.isShown() && label.getGlobalVisibleRect(labelBounds)) {
+                label.getPaint().setShader(null);
+                label.invalidate();
+            }
+        }
+        return true;
+    };
+
+    private void bindTextPaint(View body) {
+        if (paintBody != body) {
+            if (paintBody != null && paintBody.getViewTreeObserver().isAlive()) {
+                paintBody.getViewTreeObserver().removeOnPreDrawListener(cleanTextPaint);
+            }
+            paintBody = body;
+            if (body != null) body.getViewTreeObserver().addOnPreDrawListener(cleanTextPaint);
+        }
+        lyricLabels.clear();
+        if (body != null && fadedScroll != null) collectLyricsLabels(fadedScroll);
+    }
+
+    private void collectLyricsLabels(View view) {
+        if (view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof TextView label) {
+            if (!label.hasOnClickListeners() && !(label instanceof android.widget.Button)) lyricLabels.add(label);
+        } else if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) collectLyricsLabels(group.getChildAt(i));
+        }
+    }
+
+    private void suppressBorder(View next) {
+        if (next == border) return;
+        if (border != null) border.setVisibility(originalBorderVisibility);
+        border = next;
+        if (next == null) return;
+        originalBorderVisibility = next.getVisibility();
+        if (originalBorderVisibility == View.VISIBLE) next.setVisibility(View.INVISIBLE);
     }
 
     private static boolean isInside(View child, View parent) {
@@ -259,7 +542,10 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
     }
 
     private void restore() {
+        binding.detach();
         if (host == null) return;
+        bindTextPaint(null);
+        suppressBorder(null);
         restoreHeight();
         restoreScroll();
         hideQueueBehindSheet(null);
