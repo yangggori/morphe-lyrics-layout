@@ -160,6 +160,7 @@ jobs:
               type_ids = u32(68)
               count, offset = u32(96), u32(100)
               classes = []
+              generated_access_bridges = set()
               for i in range(count):
                   type_idx = u32(offset + i * 32)
                   string_idx = u32(type_ids + type_idx * 4)
@@ -167,10 +168,14 @@ jobs:
                   while extension[p] & 0x80:
                       p += 1
                   p += 1
-                  classes.append(extension[p:extension.index(b"\x00", p)].decode("ascii"))
+                  descriptor = extension[p:extension.index(b"\x00", p)].decode("ascii")
+                  classes.append(descriptor)
+                  # D8 may synthesize an access bridge for nested extension classes.
+                  if descriptor == "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock-IA;" and u32(offset + i * 32 + 4) & 0x1000:
+                      generated_access_bridges.add(descriptor)
               print("Extension classes:", classes)
               assert "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;" in classes, classes
-              assert all(c == "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;" or c.startswith("Lapp/morphe/addon/lyrics/ResponsiveLyricsDock$") or c in {"Lapp/morphe/addon/lyrics/BuildConfig;", "Lapp/morphe/addon/lyrics/R;"} or c.startswith("Lapp/morphe/addon/lyrics/R$") for c in classes), classes
+              assert all(c == "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;" or c.startswith("Lapp/morphe/addon/lyrics/ResponsiveLyricsDock$") or c in {"Lapp/morphe/addon/lyrics/BuildConfig;", "Lapp/morphe/addon/lyrics/R;"} or c.startswith("Lapp/morphe/addon/lyrics/R$") or c in generated_access_bridges for c in classes), classes
           out = Path("dist") / f"responsive-lyrics-{version}.mpp"
           shutil.copy2(source, out)
           shutil.copy2("template/patches-list.json", "dist/patches-list.json")
@@ -192,7 +197,7 @@ jobs:
             "dist/responsive-lyrics-$VERSION.mpp" \
             dist/corresponding-source.zip dist/patches-list.json dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Responsive lyrics $VERSION" --prerelease \
-            --notes "Use the original lyrics button below the album art on a landscape tablet. This preview resizes the existing lyrics sheet and removes the extra player buttons. Select Responsive lyrics (UI only) with your existing Music patches on stock 9.30.53. For the native Charts page, enable the independent Default charts country to Korea patch. Device behavior has not been verified."
+            --notes "Use the original lyrics button below the album art on a landscape tablet. The open lyrics sheet follows the current track. This preview also removes extra fading and smooths the active line without changing its font size. Select Responsive lyrics (UI only) with your existing Music patches on stock 9.30.53. For the native Charts page, enable the independent Default charts country to Korea patch. Device behavior has not been verified."
           python3 - <<'PY'
           from datetime import datetime, timezone
           from pathlib import Path
