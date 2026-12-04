@@ -80,6 +80,12 @@ public final class ResponsiveLyricsDock implements
         }
     }
 
+    /** Start from the actual player Activity even before the first metadata event. */
+    public static void onPlayerResumed(Activity active) {
+        INSTANCE.register(active.getApplication());
+        INSTANCE.attach(active);
+    }
+
     private void register(Application application) {
         if (registeredApplication == application) return;
         if (registeredApplication != null) {
@@ -158,23 +164,26 @@ public final class ResponsiveLyricsDock implements
     private void updateLayout() {
         Configuration config = activity.getResources().getConfiguration();
         if (config.smallestScreenWidthDp < 600 || config.orientation != Configuration.ORIENTATION_LANDSCAPE
-                || !NativeLyrics.setting("LYRICS_ENABLED")
-                || isVisible(find("panel_content"))) {
+                || !NativeLyrics.setting("LYRICS_ENABLED")) {
             removeSurface();
             return;
         }
 
         Rect screen = bounds(root);
-        Rect player = bounds(find("player_panel"));
-        if (screen == null || player == null
-                || player.height() < dp(320) || player.width() < dp(180)) {
+        if (screen == null) {
             removeSurface();
             return;
         }
         Rect queue = bounds(find("queue_list"));
         // Some tablet layouts wrap both panes in player_panel. Test the queue
         // against the window, since the outer player can span its full width.
-        if (!isRightPane(queue, screen)) queue = findQueueList(root, screen);
+        if (!isRightPane(queue, screen)) {
+            if (!hasLeftPlayer(screen)) {
+                removeSurface();
+                return;
+            }
+            queue = findQueueList(root, screen);
+        }
         if (queue == null) {
             removeSurface();
             return;
@@ -192,6 +201,22 @@ public final class ResponsiveLyricsDock implements
         }
         applyBounds(target);
     }
+
+    private boolean hasLeftPlayer(Rect screen) {
+        for (String id : PLAYER_CONTROLS) {
+            Rect control = bounds(find(id));
+            if (control != null && control.centerX() < screen.centerX()
+                    && control.centerY() > screen.centerY()) return true;
+        }
+        Rect player = bounds(find("player_page"));
+        if (player == null) player = bounds(find("player_panel"));
+        return player != null && player.height() >= dp(320);
+    }
+
+    private static final String[] PLAYER_CONTROLS = {
+        "player_control_play_pause_replay_button", "play_pause_replay_button",
+        "player_control_next_button", "playback_queue_shuffle_button_view"
+    };
 
     private boolean isRightPane(Rect rect, Rect screen) {
         return rect != null && rect.width() >= dp(240) && rect.height() >= dp(240)

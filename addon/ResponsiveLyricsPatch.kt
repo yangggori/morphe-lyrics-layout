@@ -17,6 +17,13 @@ private const val LYRICS_MANAGER = "Lapp/morphe/extension/music/patches/lyrics/L
 private const val LYRICS_VIEW = "Lapp/morphe/extension/music/patches/lyrics/ui/LyricsPanelView;"
 private const val DOCK = "Lapp/morphe/addon/lyrics/ResponsiveLyricsDock;"
 
+private object PlayerResumeFingerprint : Fingerprint(
+    definingClass = "Lcom/google/android/apps/youtube/music/activities/MusicActivity;",
+    name = "onResume",
+    returnType = "V",
+    parameters = emptyList()
+)
+
 private object MetadataFingerprint : Fingerprint(
     definingClass = LYRICS_MANAGER,
     name = "onSetMetadata",
@@ -89,6 +96,15 @@ val responsiveLyricsPatch = patch(
             """.trimIndent(),
             ExternalLabel("original", 0)
         )
+
+        val resume = PlayerResumeFingerprint.method
+        val resumeReturns = resume.implementation!!.instructions.mapIndexedNotNull { index, instruction ->
+            index.takeIf { instruction.opcode == Opcode.RETURN_VOID }
+        }
+        check(resumeReturns.isNotEmpty()) { "Unsupported MusicActivity.onResume" }
+        for (index in resumeReturns.asReversed()) {
+            resume.addInstruction(index, "invoke-static/range { p0 .. p0 }, ${DOCK}->onPlayerResumed(Landroid/app/Activity;)V")
+        }
 
         for (method in listOf(MetadataFingerprint.method, TrackFingerprint.method)) {
             val returns = method.implementation!!.instructions.mapIndexedNotNull { index, instruction ->
