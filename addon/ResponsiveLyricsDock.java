@@ -125,12 +125,10 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         fitNativeSheet(wrapper, heading);
         finishBottomEdge(wrapper.findViewById(content));
         hideQueueBehindSheet(list);
-        hideShare(wrapper);
         int delta = rootOrigin[0] + left - window.left - origin[0];
         if (delta != 0) host.setTranslationX(host.getTranslationX() + delta);
     }
 
-    private final ArrayList<View> hiddenShare = new ArrayList<>();
     private final Rect visibleFrame = new Rect();
     private View fittedSheet;
     private int originalHeight;
@@ -245,27 +243,6 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         list.setAlpha(0f);
     }
 
-    private static boolean shareLabel(CharSequence s) {
-        return s != null && ("공유".contentEquals(s) || "Share".equalsIgnoreCase(s.toString()));
-    }
-
-    private void hideShare(View view) {
-        if (!view.isShown()) return;
-        if (shareLabel(view.getContentDescription()) || (view instanceof TextView t && shareLabel(t.getText()))) {
-            View button = view;
-            while (button != host && !button.isClickable() && button.getParent() instanceof View parent
-                    && parent.getWidth() <= host.getWidth() / 2) button = parent;
-            if (button != host && button.isClickable()) {
-                if (!hiddenShare.contains(button)) hiddenShare.add(button);
-                button.setVisibility(View.GONE);
-            }
-            return;
-        }
-        if (view instanceof ViewGroup group) {
-            for (int i = 0; i < group.getChildCount(); i++) hideShare(group.getChildAt(i));
-        }
-    }
-
     private final int[] rootOrigin = new int[2];
 
     private void resize(View v, int width) {
@@ -283,8 +260,6 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
 
     private void restore() {
         if (host == null) return;
-        for (View v : hiddenShare) v.setVisibility(View.VISIBLE);
-        hiddenShare.clear();
         restoreHeight();
         restoreScroll();
         hideQueueBehindSheet(null);
