@@ -14,6 +14,9 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.ViewGroup;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -59,13 +62,19 @@ public final class ResponsiveLyricsDock implements
 
     private ResponsiveLyricsDock() {}
 
-    /** Called on the main thread when the native player publishes track metadata. */
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    /** Metadata can arrive from the playback thread. Touch views only on the main thread. */
     public static void refresh() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(ResponsiveLyricsDock::refresh);
+            return;
+        }
         try {
             Activity active = NativeLyrics.activity();
             if (active == null || active.isFinishing() || active.isDestroyed()) return;
             INSTANCE.register(active.getApplication());
-            if (active.hasWindowFocus()) INSTANCE.attach(active);
+            INSTANCE.attach(active);
         } catch (RuntimeException error) {
             Log.e("ResponsiveLyrics", "Could not attach responsive lyrics", error);
         }
@@ -112,6 +121,9 @@ public final class ResponsiveLyricsDock implements
     private View find(String name) {
         int id = activity.getResources().getIdentifier(
                 name, "id", activity.getPackageName());
+        if (id == 0) {
+            id = activity.getResources().getIdentifier(name, "id", "com.google.android.apps.youtube.music");
+        }
         return id == 0 ? null : root.findViewById(id);
     }
 
@@ -147,8 +159,7 @@ public final class ResponsiveLyricsDock implements
         Configuration config = activity.getResources().getConfiguration();
         if (config.smallestScreenWidthDp < 600 || config.orientation != Configuration.ORIENTATION_LANDSCAPE
                 || !NativeLyrics.setting("LYRICS_ENABLED")
-                || isVisible(find("watch_engagement_panel"))
-                || isVisible(find("app_engagement_panel"))) {
+                || isVisible(find("panel_content"))) {
             removeSurface();
             return;
         }
@@ -161,8 +172,10 @@ public final class ResponsiveLyricsDock implements
             return;
         }
         Rect queue = bounds(find("queue_list"));
-        if (queue == null || queue.width() < dp(240) || queue.height() < dp(240)
-                || queue.left < player.right - dp(24) || queue.centerX() <= player.centerX()) {
+        // Some tablet layouts wrap both panes in player_panel. Test the queue
+        // against the window, since the outer player can span its full width.
+        if (!isRightPane(queue, screen)) queue = findQueueList(root, screen);
+        if (queue == null) {
             removeSurface();
             return;
         }
@@ -178,6 +191,25 @@ public final class ResponsiveLyricsDock implements
             target.bottom = Math.min(target.bottom, target.top + dp(48));
         }
         applyBounds(target);
+    }
+
+    private boolean isRightPane(Rect rect, Rect screen) {
+        return rect != null && rect.width() >= dp(240) && rect.height() >= dp(240)
+                && rect.left >= screen.left + screen.width() / 3
+                && rect.centerX() > screen.centerX();
+    }
+
+    private Rect findQueueList(View view, Rect screen) {
+        if (view == surface || !view.isShown() || !(view instanceof ViewGroup group)) return null;
+        if (group.getChildCount() > 0 && (group.canScrollVertically(-1) || group.canScrollVertically(1))) {
+            Rect candidate = bounds(group);
+            if (isRightPane(candidate, screen)) return candidate;
+        }
+        for (int i = 0; i < group.getChildCount(); i++) {
+            Rect match = findQueueList(group.getChildAt(i), screen);
+            if (match != null) return match;
+        }
+        return null;
     }
 
     private void buildSurface() {
