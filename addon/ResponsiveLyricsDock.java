@@ -122,75 +122,127 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         }
         host.getLocationOnScreen(origin);
         root.getLocationOnScreen(rootOrigin);
-        stretchSheet(wrapper, heading);
-        fillLyricsBody(wrapper);
+        fitNativeSheet(wrapper, heading);
+        finishBottomEdge(wrapper.findViewById(content));
+        hideQueueBehindSheet(list);
         hideShare(wrapper);
         int delta = rootOrigin[0] + left - window.left - origin[0];
         if (delta != 0) host.setTranslationX(host.getTranslationX() + delta);
     }
 
-    private final int[] bodyPosition = new int[2];
-    private final java.util.IdentityHashMap<View,Integer> heights = new java.util.IdentityHashMap<>();
     private final ArrayList<View> hiddenShare = new ArrayList<>();
-
-    private final java.util.IdentityHashMap<View,Float> sheetOffsets = new java.util.IdentityHashMap<>();
     private final Rect visibleFrame = new Rect();
+    private View fittedSheet;
+    private int originalHeight;
+    private int viewportHeight;
+    private View fadedScroll;
+    private int originalFadeLength;
+    private boolean originalFadeEnabled;
+    private int originalBottomPadding;
+    private View hiddenQueue;
+    private float originalQueueAlpha;
 
-    // The native handle and title stay together. Expand their common container with
-    // the lyrics body; moving the body alone would cover the close button.
-    private void stretchSheet(View wrapper, View heading) {
-        View common = heading;
-        while (common != wrapper && common.findViewById(content) == null) {
-            if (!(common.getParent() instanceof View parent)) return;
-            common = parent;
-        }
-        ArrayList<View> ancestors = new ArrayList<>();
-        for (View v = common; ; v = (View)v.getParent()) {
-            ancestors.add(v);
-            if (v == wrapper) break;
-        }
-        root.getWindowVisibleDisplayFrame(visibleFrame);
-        int top = Math.max(rootOrigin[1], visibleFrame.top);
-        int bottom = Math.min(rootOrigin[1] + window.height(), visibleFrame.bottom);
-        if (bottom <= top) return;
-        for (int i = ancestors.size() - 1; i >= 0; i--) {
-            View v = ancestors.get(i);
-            v.getLocationOnScreen(bodyPosition);
-            int gap = bodyPosition[1] - top;
-            if (gap > 0) {
-                sheetOffsets.putIfAbsent(v, v.getTranslationY());
-                v.setTranslationY(v.getTranslationY() - gap);
-            }
-            int height = bottom - top;
-            ViewGroup.LayoutParams lp = v.getLayoutParams();
-            if (lp != null && height > v.getHeight() + 1 && lp.height != height) {
-                heights.putIfAbsent(v, lp.height);
-                lp.height = height;
-                v.setLayoutParams(lp);
-            }
-        }
+    private int dp(int value) {
+        return Math.round(value * root.getResources().getDisplayMetrics().density);
     }
 
-    private void fillLyricsBody(View wrapper) {
-        View body = wrapper.findViewById(content);
-        if (body == null || !body.isShown()) return;
-        ArrayList<View> path = new ArrayList<>();
-        for (View v = body; v != null; ) {
-            path.add(v);
-            if (v == wrapper) break;
+    // Let the native header, close control and scroll body measure together. Only
+    // grant a small height increase when it fits on either side of the sheet.
+    private void fitNativeSheet(View wrapper, View heading) {
+        View sheet = heading;
+        while (sheet != wrapper && sheet.findViewById(content) == null) {
+            if (!(sheet.getParent() instanceof View parent)) return;
+            sheet = parent;
+        }
+        root.getWindowVisibleDisplayFrame(visibleFrame);
+        int top = Math.max(visibleFrame.top, rootOrigin[1]);
+        int bottom = Math.min(visibleFrame.bottom, rootOrigin[1] + root.getHeight());
+        if (fittedSheet != null && (sheet != fittedSheet || viewportHeight != bottom - top)) {
+            restoreHeight();
+            return;
+        }
+        if (sheet == wrapper || fittedSheet != null || sheet.getHeight() <= 0) return;
+        sheet.getLocationOnScreen(originY);
+        int y = originY[1];
+        int height = sheet.getHeight();
+        int spare = Math.min(y - top, bottom - (y + height)) - dp(16);
+        int extra = Math.min(dp(16), spare);
+        if (extra <= 0 || height + extra > (bottom - top) * 0.90f) return;
+        ViewGroup.LayoutParams lp = sheet.getLayoutParams();
+        fittedSheet = sheet;
+        viewportHeight = bottom - top;
+        originalHeight = lp.height;
+        lp.height = height + extra;
+        sheet.setLayoutParams(lp);
+    }
+
+    private final int[] originY = new int[2];
+
+    private void restoreHeight() {
+        if (fittedSheet == null) return;
+        ViewGroup.LayoutParams lp = fittedSheet.getLayoutParams();
+        if (lp != null) {
+            lp.height = originalHeight;
+            fittedSheet.setLayoutParams(lp);
+        }
+        fittedSheet = null;
+    }
+
+    private static View verticalScroller(View view) {
+        if (view == null || !view.isShown()) return null;
+        if (view.canScrollVertically(1) || view.canScrollVertically(-1)
+                || view instanceof android.widget.ScrollView) return view;
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View scroll = verticalScroller(group.getChildAt(i));
+                if (scroll != null) return scroll;
+            }
+        }
+        return null;
+    }
+
+    private void finishBottomEdge(View body) {
+        if (fadedScroll != null && fadedScroll.isShown() && isInside(fadedScroll, body)) return;
+        restoreScroll();
+        View scroll = verticalScroller(body);
+        if (scroll == null) return;
+        fadedScroll = scroll;
+        originalFadeEnabled = scroll.isVerticalFadingEdgeEnabled();
+        originalFadeLength = scroll.getVerticalFadingEdgeLength();
+        originalBottomPadding = scroll.getPaddingBottom();
+        scroll.setVerticalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(dp(12));
+        setBottomPadding(scroll, Math.max(dp(12), originalBottomPadding));
+    }
+
+    private static void setBottomPadding(View view, int bottom) {
+        view.setPaddingRelative(view.getPaddingStart(), view.getPaddingTop(), view.getPaddingEnd(), bottom);
+    }
+
+    private void restoreScroll() {
+        if (fadedScroll == null) return;
+        fadedScroll.setFadingEdgeLength(originalFadeLength);
+        fadedScroll.setVerticalFadingEdgeEnabled(originalFadeEnabled);
+        setBottomPadding(fadedScroll, originalBottomPadding);
+        fadedScroll = null;
+    }
+
+    private static boolean isInside(View child, View parent) {
+        for (View v = child; v != null; ) {
+            if (v == parent) return true;
             v = v.getParent() instanceof View ? (View)v.getParent() : null;
         }
-        int bottom = Math.min(rootOrigin[1] + window.height(), visibleFrame.bottom);
-        for (int i = path.size() - 1; i >= 0; i--) {
-            View v = path.get(i);
-            v.getLocationOnScreen(bodyPosition);
-            int desired = bottom - bodyPosition[1];
-            ViewGroup.LayoutParams lp = v.getLayoutParams();
-            if (lp == null || v.getHeight() <= 0 || desired <= v.getHeight() + 1 || lp.height == desired) continue;
-            heights.putIfAbsent(v, lp.height);
-            lp.height = desired;
-            v.setLayoutParams(lp);
-        }
+        return false;
+    }
+
+    private void hideQueueBehindSheet(View list) {
+        if (list == hiddenQueue) return;
+        if (hiddenQueue != null) hiddenQueue.setAlpha(originalQueueAlpha);
+        hiddenQueue = null;
+        if (list == null || isInside(host, list) || isInside(list, host)) return;
+        originalQueueAlpha = list.getAlpha();
+        hiddenQueue = list;
+        list.setAlpha(0f);
     }
 
     private static boolean shareLabel(CharSequence s) {
@@ -233,13 +285,9 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         if (host == null) return;
         for (View v : hiddenShare) v.setVisibility(View.VISIBLE);
         hiddenShare.clear();
-        heights.forEach((v, height) -> {
-            ViewGroup.LayoutParams lp = v.getLayoutParams();
-            if (lp != null) { lp.height = height; v.setLayoutParams(lp); }
-        });
-        heights.clear();
-        sheetOffsets.forEach((v, y) -> v.setTranslationY(y));
-        sheetOffsets.clear();
+        restoreHeight();
+        restoreScroll();
+        hideQueueBehindSheet(null);
         host.setTranslationX(oldTranslation);
         for (Size size : sizes) size.restore();
         sizes.clear();
