@@ -122,6 +122,7 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         }
         host.getLocationOnScreen(origin);
         root.getLocationOnScreen(rootOrigin);
+        stretchSheet(wrapper, heading);
         fillLyricsBody(wrapper);
         hideShare(wrapper);
         int delta = rootOrigin[0] + left - window.left - origin[0];
@@ -132,6 +133,44 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
     private final java.util.IdentityHashMap<View,Integer> heights = new java.util.IdentityHashMap<>();
     private final ArrayList<View> hiddenShare = new ArrayList<>();
 
+    private final java.util.IdentityHashMap<View,Float> sheetOffsets = new java.util.IdentityHashMap<>();
+    private final Rect visibleFrame = new Rect();
+
+    // The native handle and title stay together. Expand their common container with
+    // the lyrics body; moving the body alone would cover the close button.
+    private void stretchSheet(View wrapper, View heading) {
+        View common = heading;
+        while (common != wrapper && common.findViewById(content) == null) {
+            if (!(common.getParent() instanceof View parent)) return;
+            common = parent;
+        }
+        ArrayList<View> ancestors = new ArrayList<>();
+        for (View v = common; ; v = (View)v.getParent()) {
+            ancestors.add(v);
+            if (v == wrapper) break;
+        }
+        root.getWindowVisibleDisplayFrame(visibleFrame);
+        int top = Math.max(rootOrigin[1], visibleFrame.top);
+        int bottom = Math.min(rootOrigin[1] + window.height(), visibleFrame.bottom);
+        if (bottom <= top) return;
+        for (int i = ancestors.size() - 1; i >= 0; i--) {
+            View v = ancestors.get(i);
+            v.getLocationOnScreen(bodyPosition);
+            int gap = bodyPosition[1] - top;
+            if (gap > 0) {
+                sheetOffsets.putIfAbsent(v, v.getTranslationY());
+                v.setTranslationY(v.getTranslationY() - gap);
+            }
+            int height = bottom - top;
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null && height > v.getHeight() + 1 && lp.height != height) {
+                heights.putIfAbsent(v, lp.height);
+                lp.height = height;
+                v.setLayoutParams(lp);
+            }
+        }
+    }
+
     private void fillLyricsBody(View wrapper) {
         View body = wrapper.findViewById(content);
         if (body == null || !body.isShown()) return;
@@ -141,7 +180,7 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
             if (v == wrapper) break;
             v = v.getParent() instanceof View ? (View)v.getParent() : null;
         }
-        int bottom = rootOrigin[1] + window.height();
+        int bottom = Math.min(rootOrigin[1] + window.height(), visibleFrame.bottom);
         for (int i = path.size() - 1; i >= 0; i--) {
             View v = path.get(i);
             v.getLocationOnScreen(bodyPosition);
@@ -199,6 +238,8 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
             if (lp != null) { lp.height = height; v.setLayoutParams(lp); }
         });
         heights.clear();
+        sheetOffsets.forEach((v, y) -> v.setTranslationY(y));
+        sheetOffsets.clear();
         host.setTranslationX(oldTranslation);
         for (Size size : sizes) size.restore();
         sizes.clear();
