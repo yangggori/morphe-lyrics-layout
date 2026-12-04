@@ -203,7 +203,7 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
             View button = view;
             while (button != host && !button.isClickable() && button.getParent() instanceof View parent
                     && parent.getWidth() <= host.getWidth() / 2) button = parent;
-            if (button != host) {
+            if (button != host && button.isClickable()) {
                 if (!hiddenShare.contains(button)) hiddenShare.add(button);
                 button.setVisibility(View.GONE);
             }
