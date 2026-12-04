@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.0.0-preview.12",
+  "version": "1.0.0-preview.13",
   "patches": [
     {
       "name": "Default charts country to Korea",
@@ -52,7 +52,7 @@
     },
     {
       "name": "Responsive lyrics (UI only)",
-      "description": "Shows lyrics in the right-hand queue on landscape tablets. For the original app, also select Third-party lyrics from your existing Music patch source.",
+      "description": "Opens the existing Music lyrics sheet on the right of the tablet player using the original lyrics button.",
       "default": true,
       "category": null,
       "compatiblePackages": [
