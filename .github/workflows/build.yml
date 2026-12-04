@@ -192,7 +192,7 @@ jobs:
             "dist/responsive-lyrics-$VERSION.mpp" \
             dist/corresponding-source.zip dist/patches-list.json dist/SHA256SUMS.txt \
             --target "$GITHUB_SHA" --title "Responsive lyrics $VERSION" --prerelease \
-            --notes "For stock YouTube Music 9.30.53, select Third-party lyrics from your existing Music patch source and Responsive lyrics (UI only) together. For the native Charts page, enable the independent Default charts country to Korea patch. Device behavior has not been verified."
+            --notes "Use the original lyrics button below the album art on a landscape tablet. This preview resizes the existing lyrics sheet and removes the extra player buttons. Select Responsive lyrics (UI only) with your existing Music patches on stock 9.30.53. For the native Charts page, enable the independent Default charts country to Korea patch. Device behavior has not been verified."
           python3 - <<'PY'
           from datetime import datetime, timezone
           from pathlib import Path
