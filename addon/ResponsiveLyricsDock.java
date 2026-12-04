@@ -122,8 +122,57 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
         }
         host.getLocationOnScreen(origin);
         root.getLocationOnScreen(rootOrigin);
+        fillLyricsBody(wrapper);
+        hideShare(wrapper);
         int delta = rootOrigin[0] + left - window.left - origin[0];
         if (delta != 0) host.setTranslationX(host.getTranslationX() + delta);
+    }
+
+    private final int[] bodyPosition = new int[2];
+    private final java.util.IdentityHashMap<View,Integer> heights = new java.util.IdentityHashMap<>();
+    private final ArrayList<View> hiddenShare = new ArrayList<>();
+
+    private void fillLyricsBody(View wrapper) {
+        View body = wrapper.findViewById(content);
+        if (body == null || !body.isShown()) return;
+        ArrayList<View> path = new ArrayList<>();
+        for (View v = body; v != null; ) {
+            path.add(v);
+            if (v == wrapper) break;
+            v = v.getParent() instanceof View ? (View)v.getParent() : null;
+        }
+        int bottom = rootOrigin[1] + window.height();
+        for (int i = path.size() - 1; i >= 0; i--) {
+            View v = path.get(i);
+            v.getLocationOnScreen(bodyPosition);
+            int desired = bottom - bodyPosition[1];
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp == null || v.getHeight() <= 0 || desired <= v.getHeight() + 1 || lp.height == desired) continue;
+            heights.putIfAbsent(v, lp.height);
+            lp.height = desired;
+            v.setLayoutParams(lp);
+        }
+    }
+
+    private static boolean shareLabel(CharSequence s) {
+        return s != null && ("공유".contentEquals(s) || "Share".equalsIgnoreCase(s.toString()));
+    }
+
+    private void hideShare(View view) {
+        if (!view.isShown()) return;
+        if (shareLabel(view.getContentDescription()) || (view instanceof TextView t && shareLabel(t.getText()))) {
+            View button = view;
+            while (button != host && !button.isClickable() && button.getParent() instanceof View parent
+                    && parent.getWidth() <= host.getWidth() / 2) button = parent;
+            if (button != host) {
+                if (!hiddenShare.contains(button)) hiddenShare.add(button);
+                button.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (view instanceof ViewGroup group) {
+            for (int i = 0; i < group.getChildCount(); i++) hideShare(group.getChildAt(i));
+        }
     }
 
     private final int[] rootOrigin = new int[2];
@@ -143,6 +192,13 @@ public final class ResponsiveLyricsDock implements ViewTreeObserver.OnGlobalLayo
 
     private void restore() {
         if (host == null) return;
+        for (View v : hiddenShare) v.setVisibility(View.VISIBLE);
+        hiddenShare.clear();
+        heights.forEach((v, height) -> {
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null) { lp.height = height; v.setLayoutParams(lp); }
+        });
+        heights.clear();
         host.setTranslationX(oldTranslation);
         for (Size size : sizes) size.restore();
         sizes.clear();
