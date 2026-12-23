@@ -1,0 +1,151 @@
+name: Build shared profile links
+on:
+  push:
+    branches: [x-shared-likes]
+    paths:
+      - "shared-likes/**"
+      - ".github/workflows/x-shared-likes.yml"
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: x-shared-likes-preview
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: 1.0.0-preview.${{ github.run_number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out pinned Morphe template
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/morphe-patches-template
+          ref: 451b877bd12afc0176d5977c5c128e6ccb7d9f73
+          path: template
+          persist-credentials: false
+      - name: Check out public Gradle plugin source
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/morphe-patches-gradle-plugin
+          ref: 855f27f0fbb21a448813efcd71bd347535cd638a
+          path: morphe-patches-gradle-plugin
+          persist-credentials: false
+      - name: Check out public patcher source
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/morphe-patcher
+          ref: 32ab999a753aff20b048b6eee4ef8712585c227c
+          path: morphe-patcher
+          persist-credentials: false
+      - name: Check out public resource library source
+        uses: actions/checkout@v7
+        with:
+          repository: MorpheApp/ARSCLib
+          ref: e016e76dcce891872da34a595b7ea27b524c1c91
+          path: ARSCLib
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-36 build-tools;36.0.0'
+      - name: Assemble shared list sources
+        run: |
+          set -euo pipefail
+          rm -f template/patches/src/main/kotlin/app/template/patches/example/ExamplePatch.kt \
+                template/patches/src/main/kotlin/app/template/patches/example/Fingerprints.kt \
+                template/patches/src/main/kotlin/app/template/patches/example/InternalPatch.kt \
+                template/extensions/extension/src/main/java/app/template/extension/extension/ExamplePatch.java
+          mkdir -p template/patches/src/main/kotlin/app/morphe/addon/patches
+          mkdir -p template/extensions/extension/src/main/java/app/morphe/addon/xshared
+          cp shared-likes/SharedProfilePatch.kt template/patches/src/main/kotlin/app/morphe/addon/patches/
+          cp shared-likes/SharedProfile.java template/extensions/extension/src/main/java/app/morphe/addon/xshared/
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root = Path("template")
+          props = root / "gradle.properties"
+          text = props.read_text()
+          assert "version = 1.0.0" in text
+          props.write_text(text.replace("version = 1.0.0", "version = " + os.environ["VERSION"]))
+          gradle = root / "patches/build.gradle.kts"
+          text = gradle.read_text()
+          for old, new in [
+              ('group = "app.template"', 'group = "app.morphe.addon"'),
+              ('name = "UserXYZ Patches"', 'name = "Shared profile links"'),
+              ('description = "Patches for apps I like"', 'description = "Local lists of voluntarily shared X post links"'),
+              ('source = "git@github.com:UserXYZ/morphe-patches.git"', 'source = "https://github.com/' + os.environ["GITHUB_REPOSITORY"] + '.git"'),
+              ('author = "Awesome dev"', 'author = "' + os.environ["GITHUB_REPOSITORY_OWNER"] + '"'),
+          ]:
+              assert old in text
+              text = text.replace(old, new)
+          gradle.write_text(text)
+          extension_gradle = root / "extensions/extension/build.gradle.kts"
+          extension_gradle.write_text(extension_gradle.read_text().replace('namespace = "app.template.extension"', 'namespace = "app.morphe.addon.xshared"') + '\nconfigurations.configureEach { exclude(group = "org.jetbrains", module = "annotations") }\n')
+          settings = root / "settings.gradle.kts"
+          text = settings.read_text()
+          assert "pluginManagement {" in text
+          text = text.replace("pluginManagement {", 'pluginManagement {\n    includeBuild("../morphe-patches-gradle-plugin")', 1)
+          text += '\nincludeBuild("../morphe-patcher") {\n    dependencySubstitution {\n        substitute(module("app.morphe:morphe-patcher")).using(project(":"))\n    }\n}\n'
+          settings.write_text(text)
+          PY
+          mkdir -p dist
+          git -C template add -A
+          git -C template -c user.name='Build' -c user.email='build@example.invalid' commit -qm 'Apply local profile lists'
+          git -C template archive --format=zip --output="$GITHUB_WORKSPACE/dist/corresponding-source.zip" HEAD
+      - name: Generate and verify the patch list
+        working-directory: template
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:generatePatchesList --no-daemon
+      - name: Build Android bundle
+        working-directory: template
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew :patches:buildAndroid --no-daemon
+      - name: Check compiled bundle and metadata
+        run: |
+          python3 - <<'PY'
+          import json, os, zipfile, pathlib, shutil, hashlib
+          root = pathlib.Path('template')
+          patches = json.loads((root/'patches-list.json').read_text())['patches']
+          assert len(patches)==1 and patches[0]['name']=='NewX: Shared likes (local)'
+          target = patches[0]['compatiblePackages'][0]
+          assert target['packageName']=='com.twitter.android'
+          assert target['targets'][0]['version']=='12.48.1-prod.01'
+          bundle = root/'patches/build/libs'/('patches-'+os.environ['VERSION']+'.mpp')
+          with zipfile.ZipFile(bundle) as z:
+              assert z.testzip() is None
+              assert any(f.endswith('.dex') for f in z.namelist())
+              ext, = [f for f in z.namelist() if f.endswith('extension.mpe')]
+              dex = z.read(ext)
+              assert dex.startswith(b'dex\n') and b'Lapp/morphe/addon/xshared/SharedProfile;' in dex and b'onProfileBuilt' in dex
+          out = pathlib.Path('dist/X-Shared-Likes.mpp')
+          shutil.copy(bundle, out)
+          print(out, hashlib.sha256(out.read_bytes()).hexdigest())
+          shutil.copy(root/'patches-list.json','dist')
+          PY
+      - name: Save installable bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: X-Shared-Likes
+          path: dist/X-Shared-Likes.mpp
+          if-no-files-found: error
+      - name: Save source and metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: X-Shared-Likes-source
+          path: |
+            dist/corresponding-source.zip
+            dist/patches-list.json
+
